@@ -8,6 +8,7 @@ mod input;
 mod link;
 mod list;
 mod node;
+mod subscript;
 mod table;
 mod translation_approach;
 mod turndown_cases;

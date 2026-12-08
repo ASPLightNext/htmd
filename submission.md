@@ -1189,3 +1189,41 @@ Verification after the fix (Windows, rustc/cargo 1.100.0, repository lockfile):
 | `cargo test --locked` | Passed: 38 unit tests (1 ignored), 244 integration tests, 4 documentation tests |
 
 The integration tests include 17 Subscript tests. These totals equal those recorded for `4cb0627`.
+
+### Khamzin Daulet
+
+#### Contributions
+
+Ran specification review round 5 and implementation review round 8 on `c713cdd`, moved the Subscript tests into the `tests/subscript/` module layout that `AGENTS.md` requires, and corrected the specification's `<del>` example.
+
+#### Specification review rounds
+
+This round covers only the final submission and continues the numbering of the specification rounds above (rounds 1–4).
+
+| Round | Necessary findings | Optional/trivial findings | Main changes made |
+| --- | ---: | ---: | --- |
+| 5 | 0 | 1 | Step 3.3 cited "a `<del>` written as `~~b~~`", but no built-in handler does that (Faithful serializes `<del>`, Pure unwraps it); reworded the example as a handler added with `add_handler`. |
+
+#### Implementation review rounds
+
+This round continues the numbering of the implementation rounds above (rounds 1–7).
+
+| Round | Necessary findings | Optional/trivial findings | Main changes made |
+| --- | ---: | ---: | --- |
+| 8 | 1 | 0 | `tests/subscript_tests.rs` was a separate test crate, against the `tests/<topic>/` layout of `AGENTS.md` (upstream `0de7b9b`); split it into `tests/subscript/basic.rs` (Pure) and `basic_faithful.rs` (Faithful) under `tests/integration.rs`, keeping all 79 assertions. |
+
+#### Last specification and implementation review
+
+Prompting Claude Opus 5.5 (claude-opus-5-5) in Claude Code with `Review the section named "Subscript" in translation_approach.md and its implementation in src/element_handler/sub.rs and tests, then verify that the project builds and passes CI` produced the following findings; strikethrough marks output I judged irrelevant.
+
+> **Verification.** `cargo build`, `cargo clippy -- --deny warnings` and `cargo test` pass on `c713cdd` (rustc 1.99.1, macOS). About 50 additional edge cases were converted in both modes and both `BrStyle`s and read back with pulldown-cmark 0.13.4 (`ENABLE_SUBSCRIPT | ENABLE_STRIKETHROUGH`): edge tildes (`a~`, `~a`, `a~~`), `<br>` at either end and mid-content followed by `-`, `#`, `1.`, `>` or `~~~`, non-breaking spaces, links, images with `~` in `alt`, math, `<del>`/`<s>`, nested subscripts with attributes, subscripts inside `<pre>`/`<code>`, and block descendants inside `<span>`/`<a>`. Every one read back as the source subscript or as the documented fallback.
+>
+> **Specification.**
+> 1. (Trivial) Step 3.3's example "a `<del>` written as `~~b~~`" describes no built-in behavior: Faithful mode serializes `<del>` and Pure mode unwraps it. Only a handler added with `add_handler` can leave such tildes.
+> 2. ~~(Optional) The section could add a row for a subscript inside `<code>`.~~ The general literal-context rule under "Translating HTML nodes" already covers it.
+>
+> **Implementation.**
+> 1. (Necessary) `tests/subscript_tests.rs` is its own test crate; `AGENTS.md` and upstream commit `0de7b9b` put integration tests in `tests/<topic>/` modules registered in `tests/integration.rs`, split into `<topic>.rs` (Pure) and `<topic>_faithful.rs` (Faithful).
+> 2. ~~(Optional) Pure mode drops the subscript of `x<sub> <code>a~</code> </sub>y`, writing `x `a~` y`.~~ This is step 4 of Pure mode as specified.
+
+Verification after the changes: `cargo fmt --check`, `cargo build`, `cargo clippy -- --deny warnings` and `cargo test` all pass; the 23 Subscript tests now run in the `integration` test binary.

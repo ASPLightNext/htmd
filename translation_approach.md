@@ -818,8 +818,10 @@ Approach:
    1. The remaining content is not empty: `~~` is not an empty subscript.
    2. Both the leading and the trailing whitespace are non-empty.
    3. The remaining content holds no unescaped `~`. Text nodes never leave
-      one, but another handler can (for example a `<del>` written as
-      `~~b~~`), as can a code span, math, or autolink inside the content,
+      one, but a handler added with `add_handler` can (for example one
+      writing `<del>` as `~~b~~`; the built-in handling serializes `<del>` in
+      Faithful mode and unwraps it in Pure mode), as can a code span, math, or
+      autolink inside the content,
       whose tildes are not escaped. A `~` at either edge would merge with a
       delimiter into `~~`, which reads as strikethrough, and an unmatched `~~`
       run inside that can close stops the closing `~` from matching.

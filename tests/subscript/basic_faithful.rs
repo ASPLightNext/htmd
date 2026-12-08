@@ -1,107 +1,13 @@
-//! Tests of the "Subscript" section of `translation_approach.md`. Every
-//! conversion here is htmd's own output. Where a test also renders that output,
-//! it reads it back with pulldown-cmark 0.13.4 and
-//! `ENABLE_SUBSCRIPT | ENABLE_STRIKETHROUGH`, the reader the section assumes;
-//! a block fallback is checked once more by parsing the rendered HTML into a
-//! DOM, since a `<p>` the renderer writes around a block can rearrange it.
-
-use htmd::{
-    HtmlToMarkdown,
-    options::{BrStyle, HeadingStyle, LinkStyle, Options, TranslationMode},
-};
+use htmd::options::{CodeBlockStyle, HeadingStyle, LinkStyle, Options};
 use pretty_assertions::assert_eq;
-use pulldown_cmark::Options as CommonMarkOptions;
-use scraper::Html;
 
-mod common;
-use common::{convert_faithful, convert_faithful_options, convert_pure, render_markdown};
-
-fn convert_pure_options(html: &str, options: Options) -> String {
-    HtmlToMarkdown::builder()
-        .options(Options {
-            translation_mode: TranslationMode::Pure,
-            ..options
-        })
-        .build()
-        .convert(html)
-        .unwrap()
-}
-
-/// `markdown` read back by the reader the section assumes.
-fn render(markdown: &str) -> String {
-    render_with(markdown, CommonMarkOptions::empty())
-}
-
-/// [`render`], with the reader also enabling `extra`.
-fn render_with(markdown: &str, extra: CommonMarkOptions) -> String {
-    render_markdown(
-        markdown,
-        CommonMarkOptions::ENABLE_SUBSCRIPT | CommonMarkOptions::ENABLE_STRIKETHROUGH | extra,
-    )
-}
-
-/// The `<body>` of the DOM an HTML5 parser builds from `html`.
-fn dom(html: &str) -> String {
-    let document = Html::parse_document(html);
-    let body = scraper::Selector::parse("body").unwrap();
-    document.select(&body).next().unwrap().inner_html()
-}
-
-fn faithful(html: &str) -> String {
-    convert_faithful(html).unwrap()
-}
-
-fn pure(html: &str) -> String {
-    convert_pure(html).unwrap()
-}
-
-/// The section's table, row by row: HTML in, faithful expected, pure expected.
-const TABLE: [(&str, &str, &str); 16] = [
-    ("x<sub> a </sub>y", "x ~a~ y", "x ~a~ y"),
-    ("<sub>a</sub>", "<sub>a</sub>", "a"),
-    ("x <sub>i</sub> y", "x <sub>i</sub> y", "x i y"),
-    ("H<sub>2</sub>O", "H<sub>2</sub>O", "H2O"),
-    ("H<sub> 2</sub>O", "H<sub> 2</sub>O", "H 2O"),
-    ("H<sub>2 </sub>O", "H<sub>2 </sub>O", "H2 O"),
-    ("a~b", r"a\~b", r"a\~b"),
-    ("x<sub> a~b </sub>y", r"x ~a\~b~ y", r"x ~a\~b~ y"),
-    ("a<sub> </sub>b", "a<sub> </sub>b", "a b"),
-    ("a<sub></sub>b", "a<sub></sub>b", "ab"),
-    (
-        r#"x<sub class="c"> a </sub>y"#,
-        r#"x<sub class="c"> a </sub>y"#,
-        "x ~a~ y",
-    ),
-    ("x<sub> <em>a</em> </sub>y", "x ~*a*~ y", "x ~*a*~ y"),
-    (
-        "x<sub> <sub>a</sub> </sub>y",
-        "x ~<sub>a</sub>~ y",
-        "x ~a~ y",
-    ),
-    (
-        "x<sub> <sub> a </sub> </sub>y",
-        "x<sub> ~a~ </sub>y",
-        "x ~a~ y",
-    ),
-    ("<sub>a</sub><sub>b</sub>", "<sub>a</sub><sub>b</sub>", "ab"),
-    (
-        "<sub><p>a</p><p>b</p></sub>",
-        "<sub>\n<p>a</p><p>b</p></sub>",
-        "a\n\nb",
-    ),
-];
+use super::{TABLE, dom, faithful, render};
+use crate::common::convert_faithful_options;
 
 #[test]
 fn table_rows_faithful() {
     for (html, expected, _) in TABLE {
         assert_eq!(expected, faithful(html), "row {html:?}");
-    }
-}
-
-#[test]
-fn table_rows_pure() {
-    for (html, _, expected) in TABLE {
-        assert_eq!(expected, pure(html), "row {html:?}");
     }
 }
 
@@ -184,43 +90,11 @@ fn no_neighbor_lookup() {
         assert!(render(&markdown).contains("<sub>"), "{html:?}");
     }
     assert_eq!("a <sub> b</sub>c", faithful("<p>a <sub> b</sub>c</p>"));
-    assert_eq!("a bc", pure("<p>a <sub> b</sub>c</p>"));
 }
 
-/// In pure mode a hard break at either end moves out with the whitespace, so
-/// neither tilde meets a line ending or a space.
+/// Faithful mode writes a `<br>` at either end as a tag, which is content.
 #[test]
-fn pure_hard_breaks_move_outside() {
-    let two_spaces = Options::default();
-    let backslash = Options {
-        br_style: BrStyle::Backslash,
-        ..Default::default()
-    };
-    assert_eq!(
-        "x ~a~  \ny",
-        convert_pure_options("<p>x<sub> a<br></sub>y</p>", two_spaces.clone())
-    );
-    assert_eq!(
-        "x ~a~\\\ny",
-        convert_pure_options("<p>x<sub> a<br></sub>y</p>", backslash.clone())
-    );
-    assert_eq!(
-        "x  \n~a~ y",
-        convert_pure_options("<p>x<sub><br>a </sub>y</p>", two_spaces)
-    );
-    assert_eq!(
-        "x \\\n~a~ y",
-        convert_pure_options("<p>x <sub><br>a </sub>y</p>", backslash.clone())
-    );
-    // Every break at the end moves out, not just the last one.
-    let breaks = convert_pure_options("<p>x<sub> a<br><br> </sub>y</p>", backslash.clone());
-    assert_eq!("x ~a~\\\n\\\n y", breaks);
-    assert_eq!("<p>x <sub>a</sub><br />\n<br />\ny</p>\n", render(&breaks));
-    assert_eq!(
-        "x ~a~ \\\n\\\ny",
-        convert_pure_options("<p>x<sub> a <br><br></sub>y</p>", backslash)
-    );
-    // Faithful mode writes the tag, which is content.
+fn hard_break_is_content() {
     assert_eq!("x ~a<br>~ y", faithful("<p>x<sub> a<br> </sub>y</p>"));
     assert_eq!("<p>x <sub>a<br></sub> y</p>\n", render("x ~a<br>~ y"));
 }
@@ -244,7 +118,6 @@ fn attributes_and_nesting() {
         faithful(r#"x <sub title="t">a</sub> y"#)
     );
     assert_eq!(" ~a<sub>b</sub>~", faithful("<sub> a<sub>b</sub> </sub>"));
-    assert_eq!(" ~ab~", pure("<sub> a<sub>b</sub> </sub>"));
     assert_eq!(
         " ~a.<sub>.b</sub> c~",
         faithful("<sub> a.<sub>.b</sub> c </sub>")
@@ -260,44 +133,34 @@ fn attributes_and_nesting() {
 fn empty_and_unescapable_content() {
     // The walk collapses the whitespace of a text node, as for any element.
     assert_eq!("a<sub> </sub>b", faithful("a<sub>  </sub>b"));
-    assert_eq!("a b", pure("a<sub>  </sub>b"));
-    assert_eq!("ab", pure("a<sub></sub>b"));
     // A code span's tilde is literal, so the element falls back.
     assert_eq!(
         "x<sub> `a~` </sub>y",
         faithful("x<sub> <code>a~</code> </sub>y")
     );
-    assert_eq!("x `a~` y", pure("x<sub> <code>a~</code> </sub>y"));
 }
 
-/// Adjacent subscripts are an adjacent-element run, as for emphasis.
+/// Adjacent subscripts are an adjacent-element run, which faithful mode
+/// serializes element by element.
 #[test]
 fn adjacent_subscripts() {
-    for (html, faithful_md, pure_md) in [
-        ("<sub>a</sub><sub>b</sub>", "<sub>a</sub><sub>b</sub>", "ab"),
+    for (html, expected) in [
+        ("<sub>a</sub><sub>b</sub>", "<sub>a</sub><sub>b</sub>"),
         (
             "<sub>a</sub><sub>b</sub><sub>c</sub>",
             "<sub>a</sub><sub>b</sub><sub>c</sub>",
-            "abc",
         ),
         (
             "x<sub> a</sub><sub>b </sub>y",
             "x<sub> a</sub><sub>b </sub>y",
-            "x ~ab~ y",
         ),
         (
             "<sub><em>a</em></sub><sub>b</sub>",
             "<sub>*a*</sub><sub>b</sub>",
-            "*a*b",
         ),
     ] {
-        assert_eq!(faithful_md, faithful(html), "faithful {html:?}");
-        assert_eq!(pure_md, pure(html), "pure {html:?}");
+        assert_eq!(expected, faithful(html), "{html:?}");
     }
-    assert_eq!(
-        "<p>x <sub>ab</sub> y</p>\n",
-        render(&pure("x<sub> a</sub><sub>b </sub>y"))
-    );
 }
 
 /// Faithful step 1's block fallback: in a block context, faithful mode writes a
@@ -362,22 +225,6 @@ fn block_descendant_breaks_a_paragraph_parser_only() {
     }
 }
 
-/// Pure step 1 drops the delimiters of a subscript holding a block and
-/// translates its children where the subscript is.
-#[test]
-fn block_descendants_pure() {
-    assert_eq!("a\n\nb", pure("<sub><p>a</p><p>b</p></sub>"));
-    assert_eq!("a\n\nb", pure("<sub><p>a</p></sub><sub>b</sub>"));
-    assert_eq!("> a", pure("<blockquote><sub><p>a</p></sub></blockquote>"));
-    // In an inline context the children are inline too, written like a
-    // `<span>`'s.
-    assert_eq!("# xa", pure("<h1>x<sub><p>a</p></sub></h1>"));
-    assert_eq!(
-        pure("<h1>x<span><p>a</p></span></h1>"),
-        pure("<h1>x<sub><p>a</p></sub></h1>")
-    );
-}
-
 /// Literal tildes: a run of one or two is escaped anywhere in a text node; a
 /// longer run at a text node's start and inside subscript content, every tilde
 /// of it.
@@ -423,7 +270,7 @@ fn literal_contexts_keep_tildes() {
         convert_faithful_options(
             "<pre><code>~~~\na~b</code></pre>",
             Options {
-                code_block_style: htmd::options::CodeBlockStyle::Fenced,
+                code_block_style: CodeBlockStyle::Fenced,
                 ..Default::default()
             }
         )
@@ -453,7 +300,6 @@ fn literal_contexts_keep_tildes() {
         "x <code><sub>i</sub></code>",
         faithful("<p>x <code><sub>i</sub></code></p>")
     );
-    assert_eq!("x `i`", pure("<p>x <code><sub>i</sub></code></p>"));
 }
 
 /// Column widths and setext underlines count the subscript's tildes.
